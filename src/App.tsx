@@ -1,18 +1,24 @@
-import { useCallback, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
 import {
-  feedPosts,
-  initialCollections,
-  initialProfile,
-  mapPins,
-  people,
-  publicProfiles,
-  rollPhotos,
-  allPhotos,
+  emptyProfile,
+  replaceAllPhotos,
+  type CameraDevice,
   type Collection,
+  type Photo,
   type Post,
   type UserProfile,
 } from './data'
+import {
+  fetchBootstrap,
+  saveAvatar,
+  saveCollection,
+  saveComment,
+  saveLike,
+  savePost,
+  saveWifiNetwork,
+  recordView,
+} from './api/appData'
 import { PhoneFrame } from './components/PhoneFrame'
 import { LockScreen } from './components/LockScreen'
 import { RollSheet } from './components/RollSheet'
@@ -22,7 +28,6 @@ import { PostComposer } from './components/PostComposer'
 import { CollectionNaming } from './components/CollectionNaming'
 import { TabBar, type TabId } from './components/TabBar'
 import { Feed } from './components/Feed'
-import { MapTab } from './components/MapTab'
 import { Collections } from './components/Collections'
 import {
   CollectionDetail,
@@ -31,16 +36,29 @@ import {
 import { Settings } from './components/Settings'
 import { Profile } from './components/Profile'
 import { CommentsSheet, ViewsSheet } from './components/CommentsSheet'
-import { AddNetworkSheet } from './components/AddNetworkSheet'
+import { CameraPairingSheet } from './components/CameraPairingSheet'
+import { Onboarding } from './components/Onboarding'
 import {
   SocialShareSheet,
   type SocialTarget,
 } from './components/SocialShareSheet'
 
-type Phase = 'lock' | 'morphing' | 'app'
+type Phase = 'onboarding' | 'lock' | 'morphing' | 'app'
+
+const ONBOARD_KEY = '1970cam_onboarded'
+
+function hasCompletedOnboarding() {
+  try {
+    return sessionStorage.getItem(ONBOARD_KEY) === '1'
+  } catch {
+    return false
+  }
+}
 
 export default function App() {
-  const [phase, setPhase] = useState<Phase>('lock')
+  const [phase, setPhase] = useState<Phase>(() =>
+    hasCompletedOnboarding() ? 'lock' : 'onboarding',
+  )
   const [morphing, setMorphing] = useState(false)
   const [tab, setTab] = useState<TabId>('feed')
   const [showRoll, setShowRoll] = useState(true)
@@ -53,21 +71,50 @@ export default function App() {
     null,
   )
   const [createdTitle, setCreatedTitle] = useState('')
-  const [createdPhotos, setCreatedPhotos] = useState<typeof rollPhotos>([])
-  const [collections, setCollections] =
-    useState<Collection[]>(initialCollections)
+  const [createdPhotos, setCreatedPhotos] = useState<Photo[]>([])
+  const [collections, setCollections] = useState<Collection[]>([])
   const [openCollectionId, setOpenCollectionId] = useState<string | null>(null)
   const [shareTitle, setShareTitle] = useState<string | null>(null)
-  const [posts, setPosts] = useState<Post[]>(feedPosts)
+  const [posts, setPosts] = useState<Post[]>([])
+  const [rollPhotos, setRollPhotos] = useState<Photo[]>([])
+  const [photosById, setPhotosById] = useState<Record<string, Photo>>({})
+  const [profiles, setProfiles] = useState<Record<string, UserProfile>>({})
   const [toast, setToast] = useState<string | null>(null)
-  const [myProfile, setMyProfile] = useState<UserProfile>(initialProfile)
+  const [myProfile, setMyProfile] = useState<UserProfile>(emptyProfile)
   const [viewingProfileId, setViewingProfileId] = useState<string | null>(null)
   const [commentsPostId, setCommentsPostId] = useState<string | null>(null)
   const [viewsPostId, setViewsPostId] = useState<string | null>(null)
   const [showAddNetwork, setShowAddNetwork] = useState(false)
+  const [pairingMode, setPairingMode] = useState<'full' | 'wifi-only'>('full')
   const [socialShare, setSocialShare] = useState<'selection' | 'collection' | null>(
     null,
   )
+  const [dbReady, setDbReady] = useState(false)
+  const [dbError, setDbError] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    ;(async () => {
+      try {
+        const data = await fetchBootstrap()
+        if (cancelled) return
+        replaceAllPhotos(data.photosById)
+        setPhotosById(data.photosById)
+        setRollPhotos(data.rollPhotos)
+        setPosts(data.posts)
+        setCollections(data.collections)
+        setMyProfile(data.myProfile)
+        setProfiles(data.profiles)
+        setDbReady(true)
+      } catch (e) {
+        if (cancelled) return
+        setDbError(e instanceof Error ? e.message : String(e))
+      }
+    })()
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   const showToast = (msg: string) => {
     setToast(msg)
@@ -98,33 +145,35 @@ export default function App() {
   const viewingProfile = useMemo((): UserProfile | null => {
     if (!viewingProfileId) return null
     if (viewingProfileId === myProfile.id) return myProfile
-    if (publicProfiles[viewingProfileId]) return publicProfiles[viewingProfileId]
-    const person = people[viewingProfileId]
-    if (!person) return null
-    return {
-      id: person.id,
-      name: person.name,
-      bio: 'Shot on 1970cam.',
-      avatarUrl: person.avatar,
-      email: '',
-      cameraNumber: '—',
-      cameraLabel: '1970cam',
-      activatedAt: '',
-      activatedLabel: 'Onbekend',
-      currentNetwork: '—',
-      pairedNetworks: [],
-      battery: 0,
-      storageUsed: 0,
-      storageTotal: 128,
-      wifiConnected: false,
-      pairingCode: '',
-      followers: 12,
-      following: 8,
-    }
-  }, [viewingProfileId, myProfile])
+    return profiles[viewingProfileId] ?? null
+  }, [viewingProfileId, myProfile, profiles])
 
   const commentsPost = posts.find((p) => p.id === commentsPostId) ?? null
   const viewsPost = posts.find((p) => p.id === viewsPostId) ?? null
+
+  useEffect(() => {
+    const postId = commentsPostId ?? viewsPostId
+    if (!postId) return
+    void recordView(postId)
+    setPosts((prev) =>
+      prev.map((p) => {
+        if (p.id !== postId) return p
+        if (p.viewedBy.some((v) => v.id === myProfile.id)) return p
+        return {
+          ...p,
+          views: p.views + 1,
+          viewedBy: [
+            ...p.viewedBy,
+            {
+              id: myProfile.id,
+              name: myProfile.name,
+              avatar: myProfile.avatarUrl,
+            },
+          ],
+        }
+      }),
+    )
+  }, [commentsPostId, viewsPostId, myProfile.id, myProfile.name, myProfile.avatarUrl])
 
   const mePerson = {
     id: myProfile.id,
@@ -144,6 +193,8 @@ export default function App() {
           : p,
       ),
     )
+    const post = posts.find((p) => p.id === postId)
+    void saveLike(postId, !post?.likedByMe)
   }
 
   const addComment = (postId: string, text: string) => {
@@ -165,14 +216,106 @@ export default function App() {
           : p,
       ),
     )
+    void saveComment(postId, text)
   }
 
   const resolveProfile = (authorId: string) => {
     setViewingProfileId(authorId)
   }
 
+  const finishOnboarding = (payload: {
+    displayName: string
+    ssid: string
+    passwordHash: string
+  }) => {
+    try {
+      sessionStorage.setItem(ONBOARD_KEY, '1')
+    } catch {
+      /* ignore */
+    }
+    const today = new Date().toLocaleDateString('nl-NL', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+    })
+    const network = {
+      ssid: payload.ssid,
+      pairedAt: today,
+      uploadsWhenConnected: true,
+      passwordHash: payload.passwordHash,
+      passwordAlgo: 'sha256-proto' as const,
+      syncIntervalMinutes: 10,
+      lastProbeAt: new Date().toISOString(),
+      provisionedToCamera: true,
+    }
+    setMyProfile((p) => {
+      const cams =
+        p.cameras.length > 0
+          ? p.cameras.map((c, i) =>
+              i === 0
+                ? {
+                    ...c,
+                    currentNetwork: payload.ssid,
+                    wifiConnected: true,
+                    pairedNetworks: [network],
+                  }
+                : c,
+            )
+          : [
+              {
+                id: 'primary',
+                serialNumber: p.cameraNumber || '0047',
+                label: p.cameraLabel || '1970cam nº 0047',
+                battery: p.battery || 78,
+                storageUsed: p.storageUsed,
+                storageTotal: p.storageTotal,
+                activatedAt: p.activatedAt,
+                activatedLabel: p.activatedLabel,
+                currentNetwork: payload.ssid,
+                pairedNetworks: [network],
+                wifiConnected: true,
+                pairingCode: p.pairingCode || '0047',
+              },
+            ]
+      return {
+        ...p,
+        name: payload.displayName,
+        currentNetwork: payload.ssid,
+        wifiConnected: true,
+        pairedNetworks: [network],
+        cameras: cams,
+      }
+    })
+    const firstPhoto: Photo = {
+      id: `first-${Date.now()}`,
+      src: 'https://picsum.photos/seed/1970camfirst/600/800',
+      dateStamp: "20 07 '26",
+    }
+    setRollPhotos((prev) => [firstPhoto, ...prev])
+    setPhotosById((prev) => {
+      const next = { ...prev, [firstPhoto.id]: firstPhoto }
+      replaceAllPhotos(next)
+      return next
+    })
+    void saveWifiNetwork({
+      ssid: payload.ssid,
+      passwordHash: payload.passwordHash,
+      passwordAlgo: 'sha256-proto',
+    })
+    setPhase('app')
+    setShowRoll(true)
+    setTab('feed')
+    setSelected(new Set([firstPhoto.id]))
+  }
+
   return (
     <PhoneFrame statusLight={phase === 'lock' && !morphing}>
+      <AnimatePresence>
+        {phase === 'onboarding' && (
+          <Onboarding onComplete={finishOnboarding} />
+        )}
+      </AnimatePresence>
+
       <AnimatePresence>
         {(phase === 'lock' || morphing) && (
           <LockScreen
@@ -191,6 +334,16 @@ export default function App() {
             animate={{ opacity: 1 }}
             transition={{ duration: 0.35, ease: [0.22, 1, 0.36, 1] }}
           >
+            {!dbReady && (
+              <div className="flex flex-1 items-center justify-center px-8 text-center text-[14px] text-[var(--color-muted)]">
+                {dbError
+                  ? `Database: ${dbError}`
+                  : 'Laden uit Supabase…'}
+              </div>
+            )}
+
+            {dbReady && (
+              <>
             <div className="phone-safe-top relative min-h-0 flex-1">
               {tab === 'feed' && (
                 <Feed
@@ -201,7 +354,6 @@ export default function App() {
                   onOpenViews={setViewsPostId}
                 />
               )}
-              {tab === 'kaart' && <MapTab pins={mapPins} />}
               {tab === 'collecties' && (
                 <Collections
                   collections={collections}
@@ -215,8 +367,33 @@ export default function App() {
                   profile={myProfile}
                   onOpenProfile={() => setViewingProfileId(myProfile.id)}
                   onOpenCameraNetworks={() => {
-                    setViewingProfileId(myProfile.id)
+                    setPairingMode('wifi-only')
                     setShowAddNetwork(true)
+                  }}
+                  onAddCamera={(cam: CameraDevice) => {
+                    setMyProfile((p) => {
+                      const existing =
+                        p.cameras.length > 0
+                          ? p.cameras
+                          : [
+                              {
+                                id: 'primary',
+                                serialNumber: p.cameraNumber,
+                                label: p.cameraLabel,
+                                battery: p.battery,
+                                storageUsed: p.storageUsed,
+                                storageTotal: p.storageTotal,
+                                activatedAt: p.activatedAt,
+                                activatedLabel: p.activatedLabel,
+                                currentNetwork: p.currentNetwork,
+                                pairedNetworks: p.pairedNetworks,
+                                wifiConnected: p.wifiConnected,
+                                pairingCode: p.pairingCode,
+                              },
+                            ]
+                      return { ...p, cameras: [...existing, cam] }
+                    })
+                    showToast(`${cam.label} toegevoegd`)
                   }}
                 />
               )}
@@ -296,6 +473,11 @@ export default function App() {
                       },
                       ...prev,
                     ])
+                    void savePost({
+                      photoId: photo.id,
+                      caption,
+                      location: 'Zojuist gedeeld',
+                    })
                     setShowComposer(false)
                     setShowRoll(false)
                     setSelected(new Set())
@@ -334,22 +516,31 @@ export default function App() {
                   onCreate={(title) => {
                     const ids = [...selected]
                     const photos = rollPhotos.filter((p) => selected.has(p.id))
-                    const newCol: Collection = {
-                      id: `col-${Date.now()}`,
-                      title,
-                      photoCount: ids.length,
-                      dateLabel: 'Juni 2026',
-                      coverIds: ids.slice(0, 3),
-                      photoIds: ids,
-                      ownerId: myProfile.id,
-                      ownerName: myProfile.name,
-                      ownerAvatar: myProfile.avatarUrl,
-                    }
-                    setCollections((prev) => [newCol, ...prev])
-                    setCreatedCollectionId(newCol.id)
-                    setCreatedTitle(title)
-                    setCreatedPhotos(photos)
-                    setNamingSuccess(true)
+                    void (async () => {
+                      try {
+                        const col = await saveCollection(title, ids)
+                        const newCol: Collection = {
+                          id: col.id,
+                          title,
+                          photoCount: ids.length,
+                          dateLabel: 'Nu',
+                          coverIds: ids.slice(0, 3),
+                          photoIds: ids,
+                          ownerId: myProfile.id,
+                          ownerName: myProfile.name,
+                          ownerAvatar: myProfile.avatarUrl,
+                        }
+                        setCollections((prev) => [newCol, ...prev])
+                        setCreatedCollectionId(newCol.id)
+                        setCreatedTitle(title)
+                        setCreatedPhotos(photos)
+                        setNamingSuccess(true)
+                      } catch (e) {
+                        showToast(
+                          e instanceof Error ? e.message : 'Collectie mislukt',
+                        )
+                      }
+                    })()
                   }}
                 />
               )}
@@ -393,6 +584,13 @@ export default function App() {
                   onBack={() => setViewingProfileId(null)}
                   onAvatarChange={(url) => {
                     setMyProfile((p) => ({ ...p, avatarUrl: url }))
+                    setProfiles((prev) => ({
+                      ...prev,
+                      [myProfile.id]: {
+                        ...(prev[myProfile.id] ?? myProfile),
+                        avatarUrl: url,
+                      },
+                    }))
                     setPosts((prev) =>
                       prev.map((post) =>
                         post.authorId === myProfile.id
@@ -407,9 +605,13 @@ export default function App() {
                           : c,
                       ),
                     )
+                    void saveAvatar(url)
                     showToast('Profielfoto bijgewerkt')
                   }}
-                  onAddNetwork={() => setShowAddNetwork(true)}
+                  onAddNetwork={() => {
+                    setPairingMode('full')
+                    setShowAddNetwork(true)
+                  }}
                   onOpenCollection={(id) => setOpenCollectionId(id)}
                 />
               )}
@@ -448,6 +650,11 @@ export default function App() {
                         },
                         ...prev,
                       ])
+                      void savePost({
+                        photoId: photo.id,
+                        caption: 'via DispoCam',
+                        location: 'Gedeeld via DispoCam',
+                      })
                       setSocialShare(null)
                       setShowRoll(false)
                       setSelected(new Set())
@@ -474,8 +681,8 @@ export default function App() {
                 <SocialShareSheet
                   photos={openCollection.photoIds
                     .slice(0, 6)
-                    .map((id) => allPhotos[id])
-                    .filter((p): p is NonNullable<typeof p> => Boolean(p))}
+                    .map((id) => photosById[id])
+                    .filter((p): p is Photo => Boolean(p))}
                   ownerName={openCollection.ownerName}
                   ownerAvatar={openCollection.ownerAvatar}
                   ownerId={openCollection.ownerId}
@@ -528,12 +735,7 @@ export default function App() {
                   onClose={() => setViewsPostId(null)}
                   onOpenProfile={(id) => {
                     setViewsPostId(null)
-                    // Prefer known people / public profiles; fall back to stub
-                    if (id === myProfile.id || publicProfiles[id] || people[id]) {
-                      setViewingProfileId(id)
-                    } else {
-                      setViewingProfileId(id)
-                    }
+                    setViewingProfileId(id)
                   }}
                 />
               )}
@@ -541,35 +743,105 @@ export default function App() {
 
             <AnimatePresence>
               {showAddNetwork && (
-                <AddNetworkSheet
-                  pairingCode={myProfile.pairingCode}
-                  existingSsids={myProfile.pairedNetworks.map((n) => n.ssid)}
+                <CameraPairingSheet
+                  key={pairingMode}
+                  mode={pairingMode}
+                  cameraLabel={myProfile.cameraLabel}
+                  cameraNumber={myProfile.cameraNumber}
+                  preferredSsid={myProfile.currentNetwork}
                   onClose={() => setShowAddNetwork(false)}
-                  onPaired={(ssid) => {
+                  onSkipWifi={() => {
+                    setShowAddNetwork(false)
+                    showToast(
+                      "Je kunt dit later aanzetten via Instellingen → Mijn camera's.",
+                    )
+                  }}
+                  onWifiConnected={({ ssid, passwordHash, passwordAlgo }) => {
                     const today = new Date().toLocaleDateString('nl-NL', {
                       day: 'numeric',
                       month: 'short',
                       year: 'numeric',
                     })
-                    setMyProfile((p) => ({
-                      ...p,
-                      currentNetwork: ssid,
-                      wifiConnected: true,
-                      pairedNetworks: [
+                    const net = {
+                      ssid,
+                      pairedAt: today,
+                      uploadsWhenConnected: true,
+                      passwordHash,
+                      passwordAlgo,
+                      syncIntervalMinutes: 10,
+                      lastProbeAt: null as string | null,
+                      provisionedToCamera: true,
+                    }
+                    setMyProfile((p) => {
+                      const pairedNetworks = [
                         ...p.pairedNetworks.filter((n) => n.ssid !== ssid),
-                        {
-                          ssid,
-                          pairedAt: today,
-                          uploadsWhenConnected: true,
-                        },
-                      ],
-                    }))
+                        net,
+                      ]
+                      const cameras =
+                        p.cameras.length > 0
+                          ? p.cameras.map((c, i) =>
+                              i === 0
+                                ? {
+                                    ...c,
+                                    currentNetwork: ssid,
+                                    wifiConnected: true,
+                                    pairedNetworks: [
+                                      ...c.pairedNetworks.filter(
+                                        (n) => n.ssid !== ssid,
+                                      ),
+                                      net,
+                                    ],
+                                  }
+                                : c,
+                            )
+                          : p.cameras
+                      return {
+                        ...p,
+                        currentNetwork: ssid,
+                        wifiConnected: true,
+                        pairedNetworks,
+                        cameras,
+                      }
+                    })
+                    void saveWifiNetwork({ ssid, passwordHash, passwordAlgo })
                     setShowAddNetwork(false)
-                    showToast(`Camera uploadt op ${ssid}`)
+                    showToast(`Camera provisioned op ${ssid}`)
+                    window.setTimeout(() => {
+                      setMyProfile((p) => ({
+                        ...p,
+                        pairedNetworks: p.pairedNetworks.map((n) =>
+                          n.ssid === ssid
+                            ? {
+                                ...n,
+                                lastProbeAt: new Date().toISOString(),
+                              }
+                            : n,
+                        ),
+                        cameras: p.cameras.map((c, i) =>
+                          i === 0
+                            ? {
+                                ...c,
+                                pairedNetworks: c.pairedNetworks.map((n) =>
+                                  n.ssid === ssid
+                                    ? {
+                                        ...n,
+                                        lastProbeAt: new Date().toISOString(),
+                                      }
+                                    : n,
+                                ),
+                              }
+                            : c,
+                        ),
+                      }))
+                      setShowRoll(true)
+                      showToast("Nieuwe foto's van je camera staan klaar")
+                    }, 12000)
                   }}
                 />
               )}
             </AnimatePresence>
+              </>
+            )}
 
             <AnimatePresence>
               {toast && (

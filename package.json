@@ -7,9 +7,14 @@
     "dev": "vite",
     "build": "tsc -b && vite build",
     "lint": "oxlint",
-    "preview": "vite preview"
+    "preview": "vite preview",
+    "db:seed": "node --env-file=.env.local scripts/seed-supabase.mjs",
+    "db:seed-interactions": "node --env-file=.env.local scripts/seed-interactions.mjs",
+    "db:demo-interactions": "node --env-file=.env.local scripts/demo-interactions.mjs",
+    "db:setup": "npm run db:seed && npm run db:seed-interactions"
   },
   "dependencies": {
+    "@supabase/supabase-js": "^2.110.7",
     "framer-motion": "^12.42.2",
     "react": "^19.2.7",
     "react-dom": "^19.2.7"

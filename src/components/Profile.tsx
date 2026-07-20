@@ -116,9 +116,14 @@ export function Profile({
                   <p className="mt-1 text-[13px] text-[var(--color-muted)]">
                     Wifi:{' '}
                     <span className="text-[var(--color-ink)]">
-                      {profile.currentNetwork || 'Niet verbonden'}
+                      {profile.pairedNetworks.length > 0
+                        ? profile.currentNetwork ||
+                          profile.pairedNetworks[0]?.ssid
+                        : 'Nog niet gekoppeld'}
                     </span>
-                    {profile.wifiConnected ? ' ✓' : ''}
+                    {profile.wifiConnected && profile.pairedNetworks.length > 0
+                      ? ' ✓'
+                      : ''}
                   </p>
                   <p className="mt-1 text-[13px] text-[var(--color-muted)]">
                     Batterij {profile.battery}% · opslag {profile.storageUsed}/
@@ -144,7 +149,9 @@ export function Profile({
                       <div>
                         <p className="text-[14px] font-medium">{n.ssid}</p>
                         <p className="text-[11px] text-[var(--color-muted)]">
-                          Gekoppeld {n.pairedAt} · upload actief
+                          Credentials op camera · check ~elke{' '}
+                          {n.syncIntervalMinutes} min
+                          {n.lastProbeAt ? ' · laatst gezien' : ''}
                         </p>
                       </div>
                       {n.ssid === profile.currentNetwork && (
@@ -161,7 +168,7 @@ export function Profile({
                 onClick={onAddNetwork}
                 className="mt-4 w-full rounded-full bg-[var(--color-ink)] py-3 text-[14px] font-medium text-[var(--color-bg)]"
               >
-                Voeg netwerk toe
+                Koppel camera / wifi
               </button>
             </>
           )}
@@ -218,38 +225,48 @@ export function Profile({
                 }
               />
             ) : (
-              <div className="flex flex-col gap-4">
-                {userCollections.map((col) => (
-                  <button
-                    key={col.id}
-                    type="button"
-                    onClick={() => onOpenCollection(col.id)}
-                    className="text-left"
-                  >
-                    <div className="flex gap-1 overflow-hidden rounded-[14px]">
-                      {col.coverIds.map((id, i) => {
-                        const ph = allPhotos[id]
-                        if (!ph) return null
-                        return (
-                          <div
-                            key={id}
-                            className={`h-[88px] overflow-hidden ${i === 0 ? 'flex-[1.4]' : 'flex-1'}`}
-                          >
-                            <FilmPhoto
-                              src={ph.src}
-                              dateStamp=""
-                              className="h-full w-full"
-                            />
-                          </div>
-                        )
-                      })}
-                    </div>
-                    <p className="mt-2 text-[14px] font-medium">{col.title}</p>
-                    <p className="text-[12px] text-[var(--color-muted)]">
-                      {col.photoCount} foto&apos;s · {col.dateLabel}
-                    </p>
-                  </button>
-                ))}
+              <div className="flex flex-col gap-5">
+                {userCollections.map((col) => {
+                  const ids = (
+                    col.photoIds.length > 0 ? col.photoIds : col.coverIds
+                  ).slice(0, 4)
+                  const grid = [...ids]
+                  while (grid.length < 4) grid.push('')
+                  return (
+                    <button
+                      key={col.id}
+                      type="button"
+                      onClick={() => onOpenCollection(col.id)}
+                      className="text-left"
+                    >
+                      <p className="text-[16px] font-medium tracking-tight">
+                        {col.title}
+                      </p>
+                      <p className="mt-0.5 text-[12px] text-[var(--color-muted)]">
+                        {col.photoCount} foto&apos;s · {col.dateLabel}
+                      </p>
+                      <div className="mt-2.5 grid grid-cols-2 gap-1.5">
+                        {grid.map((id, i) => {
+                          const ph = id ? allPhotos[id] : null
+                          return (
+                            <div
+                              key={id || `empty-${col.id}-${i}`}
+                              className="aspect-[4/5] overflow-hidden rounded-[12px] bg-[var(--color-surface)]"
+                            >
+                              {ph ? (
+                                <FilmPhoto
+                                  src={ph.src}
+                                  dateStamp=""
+                                  className="h-full w-full"
+                                />
+                              ) : null}
+                            </div>
+                          )
+                        })}
+                      </div>
+                    </button>
+                  )
+                })}
               </div>
             ))}
         </div>

@@ -1,22 +1,55 @@
-import { useState } from 'react'
+import { useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import type { UserProfile } from '../data'
+import type { CameraDevice, UserProfile } from '../data'
+import { AddCameraSheet } from './AddCameraSheet'
 
 type SettingsProps = {
   profile: UserProfile
   onOpenProfile: () => void
-  onOpenCameraNetworks: () => void
+  onOpenCameraNetworks: (cameraId?: string) => void
+  onAddCamera: (camera: CameraDevice) => void
 }
 
-type SettingsDetail = 'camera' | 'account' | 'help' | null
+type SettingsDetail = 'cameras' | 'account' | 'help' | null
 
 export function Settings({
   profile,
   onOpenProfile,
   onOpenCameraNetworks,
+  onAddCamera,
 }: SettingsProps) {
   const [notifs, setNotifs] = useState(true)
   const [detail, setDetail] = useState<SettingsDetail>(null)
+  const [instagramLinked, setInstagramLinked] = useState(false)
+  const [vscoLinked, setVscoLinked] = useState(false)
+  const [showAddCamera, setShowAddCamera] = useState(false)
+
+  const cameras =
+    profile.cameras.length > 0
+      ? profile.cameras
+      : [
+          {
+            id: 'primary',
+            serialNumber: profile.cameraNumber,
+            label: profile.cameraLabel,
+            battery: profile.battery,
+            storageUsed: profile.storageUsed,
+            storageTotal: profile.storageTotal,
+            activatedAt: profile.activatedAt,
+            activatedLabel: profile.activatedLabel,
+            currentNetwork: profile.currentNetwork,
+            pairedNetworks: profile.pairedNetworks,
+            wifiConnected: profile.wifiConnected,
+            pairingCode: profile.pairingCode,
+          } satisfies CameraDevice,
+        ]
+
+  const cameraSummary =
+    cameras.length === 1
+      ? `${cameras[0].battery}% · ${
+          cameras[0].currentNetwork || 'geen wifi'
+        }`
+      : `${cameras.length} camera's`
 
   return (
     <div className="relative h-full">
@@ -49,7 +82,7 @@ export function Settings({
           <div className="flex-1">
             <p className="text-[16px] font-medium">{profile.name}</p>
             <p className="mt-0.5 text-[13px] text-[var(--color-muted)]">
-              {profile.cameraLabel}
+              {cameras.map((c) => `nº ${c.serialNumber}`).join(' · ')}
             </p>
             <p className="mt-1 text-[12px] text-[var(--color-accent)]">
               Bekijk profiel
@@ -60,10 +93,20 @@ export function Settings({
 
         <div className="mx-4 overflow-hidden rounded-[16px] bg-[var(--color-surface)]">
           <Row
-            label="Mijn camera"
-            value={`${profile.battery}% · ${profile.currentNetwork}`}
-            onClick={() => setDetail('camera')}
+            label="Mijn camera's"
+            value={cameraSummary}
+            onClick={() => setDetail('cameras')}
           />
+          <Divider />
+          <button
+            type="button"
+            onClick={() => setShowAddCamera(true)}
+            className="flex w-full items-center gap-3 px-4 py-3.5 text-left"
+          >
+            <PlusIcon />
+            <span className="flex-1 text-[15px]">Nieuwe camera toevoegen</span>
+            <Chevron />
+          </button>
           <Divider />
           <div className="flex items-center justify-between px-4 py-3.5">
             <span className="text-[15px]">Notificaties</span>
@@ -86,6 +129,35 @@ export function Settings({
           <Divider />
           <Row label="Help" onClick={() => setDetail('help')} last />
         </div>
+
+        <div className="mx-4 mt-6">
+          <h2 className="mb-1 px-1 text-[15px] font-medium text-[var(--color-ink)]">
+            Snelkoppelingen inloggen
+          </h2>
+          <p className="mb-3 px-1 text-[13px] leading-relaxed text-[var(--color-muted)]">
+            Plaats via de app eenvoudig je post als story of post naar Instagram
+            of VSCO.
+            <span className="mt-1 block text-[12px] opacity-80">
+              (Hier komt later een API van.)
+            </span>
+          </p>
+
+          <div className="overflow-hidden rounded-[16px] bg-[var(--color-surface)]">
+            <ConnectRow
+              name="Instagram"
+              linked={instagramLinked}
+              onToggle={() => setInstagramLinked((v) => !v)}
+              icon={<InstagramIcon />}
+            />
+            <Divider />
+            <ConnectRow
+              name="VSCO"
+              linked={vscoLinked}
+              onToggle={() => setVscoLinked((v) => !v)}
+              icon={<VscoIcon />}
+            />
+          </div>
+        </div>
       </div>
 
       <AnimatePresence>
@@ -93,18 +165,98 @@ export function Settings({
           <SettingsPanel
             detail={detail}
             profile={profile}
+            cameras={cameras}
             onBack={() => setDetail(null)}
-            onAddNetwork={() => {
+            onAddNetwork={(cameraId) => {
               setDetail(null)
-              onOpenCameraNetworks()
+              onOpenCameraNetworks(cameraId)
             }}
             onOpenProfile={() => {
               setDetail(null)
               onOpenProfile()
             }}
+            onAddCamera={() => {
+              setDetail(null)
+              setShowAddCamera(true)
+            }}
           />
         )}
       </AnimatePresence>
+
+      <AnimatePresence>
+        {showAddCamera && (
+          <AddCameraSheet
+            existingSerials={cameras.map((c) => c.serialNumber)}
+            onClose={() => setShowAddCamera(false)}
+            onAdded={(cam) => {
+              onAddCamera(cam)
+              setShowAddCamera(false)
+              setDetail('cameras')
+            }}
+          />
+        )}
+      </AnimatePresence>
+    </div>
+  )
+}
+
+function ConnectRow({
+  name,
+  linked,
+  onToggle,
+  icon,
+}: {
+  name: string
+  linked: boolean
+  onToggle: () => void
+  icon: ReactNode
+}) {
+  return (
+    <div className="flex items-center gap-3 px-4 py-3.5">
+      <div className="flex h-10 w-10 shrink-0 items-center justify-center overflow-hidden rounded-[11px]">
+        {icon}
+      </div>
+      <div className="min-w-0 flex-1">
+        <p className="text-[15px] font-medium">{name}</p>
+        <p className="text-[12px] text-[var(--color-muted)]">
+          {linked ? 'Gekoppeld ✓' : 'Niet gekoppeld'}
+        </p>
+      </div>
+      <button
+        type="button"
+        onClick={onToggle}
+        className="rounded-full px-3.5 py-1.5 text-[13px] font-medium"
+        style={{
+          background: linked ? 'transparent' : '#1C1A17',
+          color: linked ? '#8A7B62' : '#FAF7F2',
+          border: linked ? '1px solid rgba(138,123,98,0.35)' : 'none',
+        }}
+      >
+        {linked ? 'Ontkoppel' : 'Koppel'}
+      </button>
+    </div>
+  )
+}
+
+function InstagramIcon() {
+  return (
+    <img
+      src="/instagram.png"
+      alt="Instagram"
+      className="h-10 w-10 rounded-[11px] object-cover"
+    />
+  )
+}
+
+function VscoIcon() {
+  return (
+    <div className="flex h-10 w-10 items-center justify-center rounded-[11px] bg-black">
+      <span
+        className="text-[11px] font-medium tracking-[0.12em] text-white"
+        style={{ fontFamily: 'Inter, system-ui, sans-serif' }}
+      >
+        VSCO
+      </span>
     </div>
   )
 }
@@ -156,6 +308,20 @@ function Chevron() {
   )
 }
 
+function PlusIcon() {
+  return (
+    <svg width="20" height="20" viewBox="0 0 20 20" fill="none">
+      <circle cx="10" cy="10" r="9" stroke="#E8862A" strokeWidth="1.4" />
+      <path
+        d="M10 6v8M6 10h8"
+        stroke="#E8862A"
+        strokeWidth="1.5"
+        strokeLinecap="round"
+      />
+    </svg>
+  )
+}
+
 function CameraIcon() {
   return (
     <svg width="36" height="28" viewBox="0 0 36 28" fill="none">
@@ -182,18 +348,22 @@ function CameraIcon() {
 function SettingsPanel({
   detail,
   profile,
+  cameras,
   onBack,
   onAddNetwork,
   onOpenProfile,
+  onAddCamera,
 }: {
   detail: NonNullable<SettingsDetail>
   profile: UserProfile
+  cameras: CameraDevice[]
   onBack: () => void
-  onAddNetwork: () => void
+  onAddNetwork: (cameraId?: string) => void
   onOpenProfile: () => void
+  onAddCamera: () => void
 }) {
   const titles = {
-    camera: 'Mijn camera',
+    cameras: "Mijn camera's",
     account: 'Account',
     help: 'Help',
   }
@@ -220,38 +390,22 @@ function SettingsPanel({
       </div>
 
       <div className="phone-scroll h-[calc(100%-80px)] overflow-y-auto px-5 pt-6 pb-10">
-        {detail === 'camera' && (
+        {detail === 'cameras' && (
           <div className="space-y-4">
-            <DetailCard
-              label="Nummer"
-              value={profile.cameraLabel}
-              hint={`Geactiveerd sinds ${profile.activatedLabel}`}
-            />
-            <DetailCard
-              label="Batterij"
-              value={`${profile.battery}%`}
-              hint="Nog zo'n 4 rollen"
-            />
-            <DetailCard
-              label="Opslag"
-              value={`${profile.storageUsed} / ${profile.storageTotal} GB`}
-              hint="Foto's wachten op sync"
-            />
-            <DetailCard
-              label="Huidig wifi"
-              value={profile.currentNetwork}
-              hint={
-                profile.wifiConnected
-                  ? 'Verbonden · upload actief ✓'
-                  : 'Niet verbonden'
-              }
-            />
+            {cameras.map((cam) => (
+              <CameraCard
+                key={cam.id}
+                camera={cam}
+                onManageWifi={() => onAddNetwork(cam.id)}
+              />
+            ))}
             <button
               type="button"
-              onClick={onAddNetwork}
-              className="w-full rounded-full bg-[var(--color-ink)] py-3.5 text-[14px] font-medium text-[var(--color-bg)]"
+              onClick={onAddCamera}
+              className="flex w-full items-center justify-center gap-2 rounded-full border border-[var(--color-muted)]/30 py-3.5 text-[14px] font-medium"
             >
-              Voeg netwerk toe
+              <PlusIcon />
+              Nieuwe camera toevoegen
             </button>
           </div>
         )}
@@ -259,7 +413,10 @@ function SettingsPanel({
           <div className="space-y-4">
             <DetailCard label="Naam" value={profile.name} />
             <DetailCard label="E-mail" value={profile.email} />
-            <DetailCard label="Camera" value={profile.cameraLabel} />
+            <DetailCard
+              label="Camera's"
+              value={cameras.map((c) => c.label).join(', ')}
+            />
             <button
               type="button"
               onClick={onOpenProfile}
@@ -276,8 +433,8 @@ function SettingsPanel({
               camera op een gekoppeld wifi-netwerk zit.
             </p>
             <p>
-              Koppel netwerken via je profiel of Mijn camera. Vul de code op je
-              camera in om te bevestigen.
+              Je kunt meerdere camera&apos;s aan hetzelfde account koppelen.
+              Elke camera heeft eigen wifi en batterijstatus.
             </p>
             <p className="pt-4 text-[var(--color-ink)]">
               Vragen? Mail ons op hallo@1970cam.app
@@ -286,6 +443,67 @@ function SettingsPanel({
         )}
       </div>
     </motion.div>
+  )
+}
+
+function CameraCard({
+  camera,
+  onManageWifi,
+}: {
+  camera: CameraDevice
+  onManageWifi: () => void
+}) {
+  return (
+    <div className="overflow-hidden rounded-[16px] bg-[var(--color-surface)]">
+      <div className="flex items-start gap-3 px-4 pt-4">
+        <MiniCameraIcon />
+        <div className="min-w-0 flex-1">
+          <p className="text-[16px] font-medium">{camera.label}</p>
+          <p className="mt-0.5 text-[12px] text-[var(--color-muted)]">
+            Geactiveerd sinds {camera.activatedLabel}
+          </p>
+        </div>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-px bg-[var(--color-ink)]/6">
+        <div className="bg-[var(--color-surface)] px-4 py-3">
+          <p className="text-[11px] text-[var(--color-muted)]">Batterij</p>
+          <p className="text-[15px] font-medium">{camera.battery}%</p>
+        </div>
+        <div className="bg-[var(--color-surface)] px-4 py-3">
+          <p className="text-[11px] text-[var(--color-muted)]">Opslag</p>
+          <p className="text-[15px] font-medium">
+            {camera.storageUsed}/{camera.storageTotal} GB
+          </p>
+        </div>
+      </div>
+      <button
+        type="button"
+        onClick={onManageWifi}
+        className="flex w-full items-center justify-between border-t border-[var(--color-ink)]/6 px-4 py-3.5 text-left"
+      >
+        <div className="min-w-0">
+          <p className="text-[12px] text-[var(--color-muted)]">Wifi</p>
+          <p className="truncate text-[14px] font-medium">
+            {camera.currentNetwork
+              ? `${camera.currentNetwork} ✓`
+              : camera.wifiConnected
+                ? 'Gekoppeld'
+                : 'Nog niet gekoppeld'}
+          </p>
+        </div>
+        <Chevron />
+      </button>
+    </div>
+  )
+}
+
+function MiniCameraIcon() {
+  return (
+    <svg width="36" height="28" viewBox="0 0 36 28" fill="none" className="mt-0.5 shrink-0">
+      <rect x="1" y="6" width="28" height="18" rx="3" stroke="#8A7B62" strokeWidth="1.4" />
+      <circle cx="15" cy="15" r="5" stroke="#8A7B62" strokeWidth="1.4" />
+      <rect x="29" y="10" width="5" height="8" rx="1" fill="#E8862A" opacity="0.7" />
+    </svg>
   )
 }
 

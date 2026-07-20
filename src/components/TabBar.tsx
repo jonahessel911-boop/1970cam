@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import { motion } from 'framer-motion'
 
-export type TabId = 'feed' | 'kaart' | 'collecties' | 'instellingen'
+export type TabId = 'feed' | 'collecties' | 'instellingen'
 
 const TABS: { id: TabId; label: string; icon: (active: boolean) => ReactNode }[] = [
   {
@@ -13,16 +13,6 @@ const TABS: { id: TabId; label: string; icon: (active: boolean) => ReactNode }[]
         <rect x="14" y="3" width="7" height="7" rx="1.5" />
         <rect x="3" y="14" width="7" height="7" rx="1.5" />
         <rect x="14" y="14" width="7" height="7" rx="1.5" />
-      </svg>
-    ),
-  },
-  {
-    id: 'kaart',
-    label: 'Kaart',
-    icon: (a) => (
-      <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={a ? 2 : 1.6}>
-        <path d="M9 4.5 3 7v12.5l6-2.5 6 2.5 6-2.5V4.5L15 7 9 4.5Z" strokeLinejoin="round" />
-        <path d="M9 4.5v12.5M15 7v12.5" />
       </svg>
     ),
   },
