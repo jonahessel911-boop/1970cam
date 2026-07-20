@@ -4,6 +4,9 @@ import type { WifiNetwork } from '../data'
 import {
   hashWifiPassword,
   isValidWifiPassword,
+  provisionWifiLink,
+  fetchWifiLinkStatus,
+  wifiProvisionErrorMessage,
 } from '../lib/wifiCredentials'
 
 /** Format raw input into 1970-XXXX-XXXX */
@@ -172,14 +175,26 @@ export function CameraPairingSheet({
     }
     setStep('connecting')
     try {
-      // Hash lokaal; in productie: POST naar API → camera provisioneren
+      const result = await provisionWifiLink(network, password)
+      if (!result.ok || !result.linked) {
+        setStep('wifi')
+        setPasswordError(wifiProvisionErrorMessage(result))
+        return
+      }
+      const status = await fetchWifiLinkStatus(network)
+      if (!status.linked) {
+        setStep('wifi')
+        setPasswordError(
+          'Server heeft de wifi-koppeling nog niet bevestigd. Probeer opnieuw.',
+        )
+        return
+      }
       const passwordHash = await hashWifiPassword(password)
       setPendingHash(passwordHash)
-      // Simuleer provisioning van credentials naar de camera
-      setTimeout(() => setStep('wifi-success'), 2000)
+      setTimeout(() => setStep('wifi-success'), 800)
     } catch {
       setStep('wifi')
-      setPasswordError('Kon wifi-wachtwoord niet verwerken. Probeer opnieuw.')
+      setPasswordError('Kon wifi niet koppelen. Probeer opnieuw.')
     }
   }
 

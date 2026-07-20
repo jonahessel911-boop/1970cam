@@ -64,6 +64,21 @@ CREATE TABLE wifi_networks (
 CREATE INDEX wifi_networks_user_id_idx ON wifi_networks (user_id);
 CREATE INDEX wifi_networks_camera_id_idx ON wifi_networks (camera_id);
 
+-- Succes/fail signalen van camera (of CoreWLAN-sim) na echte wifi-join
+CREATE TABLE wifi_link_events (
+  id              UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+  user_id         UUID NOT NULL REFERENCES users (id) ON DELETE CASCADE,
+  camera_id       UUID NOT NULL REFERENCES cameras (id) ON DELETE CASCADE,
+  ssid            TEXT NOT NULL,
+  status          TEXT NOT NULL CHECK (status IN ('pending', 'connected', 'failed')),
+  source          TEXT NOT NULL DEFAULT 'camera',
+  error_reason    TEXT,
+  created_at      TIMESTAMPTZ NOT NULL DEFAULT now(),
+  resolved_at     TIMESTAMPTZ
+);
+
+CREATE INDEX wifi_link_events_user_idx ON wifi_link_events (user_id, created_at DESC);
+
 -- ---------------------------------------------------------------------------
 -- Social / platform koppelingen (Instagram, VSCO, DispoCam, …)
 -- ---------------------------------------------------------------------------

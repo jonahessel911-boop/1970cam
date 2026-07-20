@@ -1,11 +1,17 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { ORDER_MOCK } from '../data'
+import { ORDER_MOCK, type WifiNetwork } from '../data'
 import {
   formatCameraCode,
   isCameraCodeComplete,
 } from './CameraPairingSheet'
-import { hashWifiPassword, isValidWifiPassword } from '../lib/wifiCredentials'
+import {
+  fetchWifiLinkStatus,
+  hashWifiPassword,
+  isValidWifiPassword,
+  provisionWifiLink,
+  wifiProvisionErrorMessage,
+} from '../lib/wifiCredentials'
 import { FilmPhoto } from './FilmPhoto'
 
 type OnboardingProps = {
@@ -25,12 +31,6 @@ type Step =
   | 'wifi-check'
   | 'first-photo'
 
-const MOCK_NETWORKS = [
-  'Maliegarage gast',
-  'Livebox-ED90',
-  'Hessel 15',
-] as const
-
 export function Onboarding({ onComplete }: OnboardingProps) {
   const [step, setStep] = useState<Step>('login')
   const [email] = useState(ORDER_MOCK.email)
@@ -45,7 +45,10 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   const [displayName, setDisplayName] = useState<string>(ORDER_MOCK.displayName)
   const [editingName, setEditingName] = useState(false)
   const [pairSuccess, setPairSuccess] = useState(false)
-  const [network, setNetwork] = useState<string>(MOCK_NETWORKS[0])
+  const [network, setNetwork] = useState('')
+  const [nearby, setNearby] = useState<WifiNetwork[]>([])
+  const [scanLoading, setScanLoading] = useState(false)
+  const [scanError, setScanError] = useState('')
   const [pickNetwork, setPickNetwork] = useState(false)
   const [wifiPassword, setWifiPassword] = useState('')
   const [showWifiPw, setShowWifiPw] = useState(false)
@@ -54,37 +57,104 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   const nameRef = useRef<HTMLInputElement>(null)
   const logoTapsRef = useRef(0)
 
-  // WiFi check
+  // WiFi check — alleen door na backend linked: true
   const [checkPhase, setCheckPhase] = useState<0 | 1 | 2 | 3 | 'fail' | 'ok'>(0)
   const [forceFail, setForceFail] = useState(false)
+  const [checkFailMessage, setCheckFailMessage] = useState(
+    'Verbinden mislukt. Controleer je wifi-wachtwoord.',
+  )
+  const [linkEventId, setLinkEventId] = useState<string | undefined>()
 
   // First photo develop
   const [photoReady, setPhotoReady] = useState(false)
   const [develop, setDevelop] = useState(0)
+
+  const loadNearby = useCallback(async () => {
+    setScanLoading(true)
+    setScanError('')
+    try {
+      const res = await fetch('/api/wifi-networks')
+      if (!res.ok) throw new Error('scan mislukt')
+      const data = (await res.json()) as { networks?: WifiNetwork[] }
+      const list = data.networks ?? []
+      setNearby(list)
+      setNetwork((prev) => {
+        if (prev && list.some((n) => n.ssid === prev)) return prev
+        const current = list.find((n) => n.current)
+        return current?.ssid ?? list[0]?.ssid ?? ''
+      })
+      if (list.length === 0) {
+        setScanError(
+          'Geen wifi-netwerken in de buurt. Draai lokaal (npm run dev) met wifi aan.',
+        )
+      }
+    } catch {
+      setNearby([])
+      setNetwork('')
+      setScanError(
+        'Kon netwerken niet scannen. Voor een echte koppeling: npm run dev op je Mac.',
+      )
+    } finally {
+      setScanLoading(false)
+    }
+  }, [])
 
   useEffect(() => {
     if (editingName) nameRef.current?.focus()
   }, [editingName])
 
   useEffect(() => {
+    if (step === 'wifi' || step === 'wifi-check') {
+      if (step === 'wifi') void loadNearby()
+    }
+  }, [step, loadNearby])
+
+  useEffect(() => {
     if (step !== 'wifi-check') return
     setCheckPhase(0)
+    setLinkEventId(undefined)
+    setCheckFailMessage('Verbinden mislukt. Controleer je wifi-wachtwoord.')
     let cancelled = false
     const run = async () => {
       await wait(200)
       if (cancelled) return
-      setCheckPhase(1)
-      await wait(1000)
+      setCheckPhase(1) // credentials naar camera
+      await wait(900)
       if (cancelled) return
-      setCheckPhase(2)
-      await wait(2000)
-      if (cancelled) return
+      setCheckPhase(2) // echte join + backend signaal
+
       if (forceFail) {
+        await wait(1200)
+        if (cancelled) return
+        setCheckFailMessage('Verbinden mislukt. Controleer je wifi-wachtwoord.')
         setCheckPhase('fail')
         return
       }
+
+      const result = await provisionWifiLink(network, wifiPassword)
+      if (cancelled) return
+
+      if (!result.ok || !result.linked) {
+        setCheckFailMessage(wifiProvisionErrorMessage(result))
+        setCheckPhase('fail')
+        return
+      }
+
+      setLinkEventId(result.eventId)
+
+      // Bevestig nogmaals via status-endpoint (server is source of truth)
+      const status = await fetchWifiLinkStatus(network)
+      if (cancelled) return
+      if (!status.linked) {
+        setCheckFailMessage(
+          'Server heeft nog geen wifi-signaal bevestigd. Probeer opnieuw.',
+        )
+        setCheckPhase('fail')
+        return
+      }
+
       setCheckPhase(3)
-      await wait(1000)
+      await wait(900)
       if (cancelled) return
       setCheckPhase('ok')
     }
@@ -92,7 +162,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
     return () => {
       cancelled = true
     }
-  }, [step, forceFail])
+  }, [step, forceFail, network, wifiPassword])
 
   useEffect(() => {
     if (step !== 'first-photo') return
@@ -155,13 +225,20 @@ export function Onboarding({ onComplete }: OnboardingProps) {
   }
 
   const onConnectWifi = async () => {
-    if (!network) return
+    if (!network) {
+      setWifiPwError('Kies eerst een wifi-netwerk in de buurt.')
+      return
+    }
+    if (!nearby.some((n) => n.ssid === network)) {
+      setWifiPwError('Kies een netwerk dat nu zichtbaar is.')
+      void loadNearby()
+      return
+    }
     if (!isValidWifiPassword(wifiPassword)) {
       setWifiPwError('Wachtwoord minstens 8 tekens (WPA).')
       return
     }
     setWifiPwError('')
-    await hashWifiPassword(wifiPassword)
     setStep('wifi-check')
   }
 
@@ -407,19 +484,31 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               <h1 className="text-[24px] font-medium tracking-tight leading-snug">
                 Verbind je camera met thuis
               </h1>
+              <p className="mt-2 text-[13px] leading-relaxed text-[var(--color-muted)]">
+                Vul het echte wifi-wachtwoord in. De camera (sim) probeert te
+                joinen; pas na een succes-signaal in de backend zie je
+                &quot;gekoppeld&quot;.
+              </p>
 
               {!pickNetwork ? (
                 <>
-                  <div className="mt-8 flex items-center justify-between rounded-[14px] bg-[var(--color-surface)] px-4 py-3.5">
+                  <div className="mt-6 flex items-center justify-between rounded-[14px] bg-[var(--color-surface)] px-4 py-3.5">
                     <div className="min-w-0">
                       <p className="text-[12px] text-[var(--color-muted)]">
-                        Netwerk
+                        Netwerk in de buurt
                       </p>
-                      <p className="truncate text-[15px] font-medium">{network}</p>
+                      <p className="truncate text-[15px] font-medium">
+                        {scanLoading
+                          ? 'Zoeken…'
+                          : network || 'Geen netwerk gekozen'}
+                      </p>
                     </div>
                     <button
                       type="button"
-                      onClick={() => setPickNetwork(true)}
+                      onClick={() => {
+                        void loadNearby()
+                        setPickNetwork(true)
+                      }}
                       className="shrink-0 pl-3 text-[13px] font-medium text-[var(--color-accent)]"
                     >
                       wijzig
@@ -435,6 +524,7 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                       type={showWifiPw ? 'text' : 'password'}
                       value={wifiPassword}
                       onChange={(e) => setWifiPassword(e.target.value)}
+                      autoComplete="current-password"
                       className="w-full rounded-full bg-[var(--color-surface)] py-3.5 pl-4 pr-12 text-[15px] outline-none"
                     />
                     <button
@@ -446,39 +536,60 @@ export function Onboarding({ onComplete }: OnboardingProps) {
                     </button>
                   </div>
                   <p className="mt-3 text-[13px] leading-relaxed text-[var(--color-muted)]">
-                    Je camera uploadt je foto&apos;s zodra hij dit netwerk ziet —
-                    zonder wifi geen uploads.
+                    Zonder geslaagde wifi-join geen uploads. Verkeerd wachtwoord
+                    = geen koppeling in de database.
                   </p>
-                  {wifiPwError && (
+                  {(wifiPwError || scanError) && (
                     <p className="mt-2 text-[12px] text-[var(--color-accent)]">
-                      {wifiPwError}
+                      {wifiPwError || scanError}
                     </p>
                   )}
-                  <PrimaryButton className="mt-8" onClick={() => void onConnectWifi()}>
+                  <PrimaryButton
+                    className="mt-8"
+                    disabled={!network || scanLoading}
+                    onClick={() => void onConnectWifi()}
+                  >
                     Verbind camera
                   </PrimaryButton>
                 </>
               ) : (
                 <div className="mt-6 space-y-2">
-                  <p className="mb-3 text-[13px] text-[var(--color-muted)]">
-                    Kies een netwerk
-                  </p>
-                  {MOCK_NETWORKS.map((ssid) => (
+                  <div className="mb-3 flex items-center justify-between">
+                    <p className="text-[13px] text-[var(--color-muted)]">
+                      Kies een netwerk in de buurt
+                    </p>
                     <button
-                      key={ssid}
+                      type="button"
+                      onClick={() => void loadNearby()}
+                      className="text-[12px] font-medium text-[var(--color-accent)]"
+                    >
+                      Vernieuw
+                    </button>
+                  </div>
+                  {scanLoading && (
+                    <p className="py-6 text-center text-[14px] text-[var(--color-muted)]">
+                      Scannen…
+                    </p>
+                  )}
+                  {!scanLoading && nearby.length === 0 && (
+                    <p className="py-6 text-center text-[13px] text-[var(--color-muted)]">
+                      {scanError || 'Geen netwerken gevonden.'}
+                    </p>
+                  )}
+                  {nearby.map((n) => (
+                    <button
+                      key={n.ssid}
                       type="button"
                       onClick={() => {
-                        setNetwork(ssid)
+                        setNetwork(n.ssid)
                         setPickNetwork(false)
                       }}
                       className="flex w-full items-center justify-between rounded-[14px] bg-[var(--color-surface)] px-4 py-3.5 text-left"
                     >
-                      <span className="text-[15px] font-medium">{ssid}</span>
-                      {ssid === network && (
-                        <span className="text-[12px] text-[var(--color-accent)]">
-                          gekozen
-                        </span>
-                      )}
+                      <span className="text-[15px] font-medium">{n.ssid}</span>
+                      <span className="text-[12px] text-[var(--color-muted)]">
+                        {n.current ? 'huidig' : n.signal ?? ''}
+                      </span>
                     </button>
                   ))}
                   <button
@@ -499,6 +610,8 @@ export function Onboarding({ onComplete }: OnboardingProps) {
               network={network}
               serial={ORDER_MOCK.cameraSerial}
               phase={checkPhase}
+              failMessage={checkFailMessage}
+              linkEventId={linkEventId}
               onNext={() => setStep('first-photo')}
               onRetry={onRetryWifi}
             />
@@ -565,12 +678,16 @@ function WifiCheckScreen({
   network,
   serial,
   phase,
+  failMessage,
+  linkEventId,
   onNext,
   onRetry,
 }: {
   network: string
   serial: string
   phase: 0 | 1 | 2 | 3 | 'fail' | 'ok'
+  failMessage: string
+  linkEventId?: string
   onNext: () => void
   onRetry: () => void
 }) {
@@ -582,12 +699,12 @@ function WifiCheckScreen({
     },
     {
       id: 2 as const,
-      label: `Camera verbindt met ${network}...`,
+      label: `Camera verbindt met ${network || 'wifi'}...`,
       icon: <WifiIcon />,
     },
     {
       id: 3 as const,
-      label: 'Testverbinding met de server...',
+      label: 'Succes-signaal van de server...',
       icon: <CloudIcon />,
     },
   ]
@@ -678,7 +795,7 @@ function WifiCheckScreen({
           className="mt-6"
         >
           <p className="text-center text-[15px] font-medium leading-snug">
-            Verbinden mislukt. Controleer je wifi-wachtwoord.
+            {failMessage}
           </p>
           <PrimaryButton className="mt-5" onClick={onRetry}>
             Opnieuw proberen
@@ -707,6 +824,11 @@ function WifiCheckScreen({
           <p className="text-[17px] font-medium leading-snug">
             Verbonden ✓ — nº {serial} kan nu foto&apos;s uploaden.
           </p>
+          {linkEventId ? (
+            <p className="mt-2 text-[11px] text-[var(--color-muted)]">
+              Backend-signaal · {linkEventId.slice(0, 8)}…
+            </p>
+          ) : null}
           <PrimaryButton className="mt-6 w-full" onClick={onNext}>
             Volgende
           </PrimaryButton>
