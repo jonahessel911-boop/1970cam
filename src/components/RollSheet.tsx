@@ -2,20 +2,27 @@ import { motion, type PanInfo } from 'framer-motion'
 import { rollMeta, type Photo } from '../data'
 import { FilmPhoto } from './FilmPhoto'
 import { PhotoCheckbox } from './PhotoCheckbox'
+import { Avatar } from './Avatar'
 
 type RollSheetProps = {
   photos: Photo[]
   selected: Set<string>
+  ownerName: string
+  ownerAvatar: string | null
   onToggle: (id: string) => void
   onOpenPhoto: (id: string) => void
+  onOpenOwner: () => void
   onClose: () => void
 }
 
 export function RollSheet({
   photos,
   selected,
+  ownerName,
+  ownerAvatar,
   onToggle,
   onOpenPhoto,
+  onOpenOwner,
   onClose,
 }: RollSheetProps) {
   const handleDragEnd = (_: unknown, info: PanInfo) => {
@@ -50,14 +57,24 @@ export function RollSheet({
         transition={{ type: 'spring', stiffness: 320, damping: 34 }}
         className="relative flex max-h-[88%] flex-col rounded-t-[24px] bg-[var(--color-bg)]"
       >
-        <div className="flex shrink-0 flex-col items-center pt-3 pb-4">
-          <div className="mb-4 h-1 w-9 rounded-full bg-[var(--color-muted)]/30" />
+        <div className="flex shrink-0 flex-col items-center pt-3 pb-3">
+          <div className="mb-3 h-1 w-9 rounded-full bg-[var(--color-muted)]/30" />
           <h2 className="text-[22px] font-medium tracking-tight text-[var(--color-ink)]">
             {rollMeta.title}
           </h2>
           <p className="mt-1 text-[13px] text-[var(--color-muted)]">
             {rollMeta.subtitle}
           </p>
+          <button
+            type="button"
+            onClick={onOpenOwner}
+            className="mt-3 flex items-center gap-2 rounded-full bg-[var(--color-surface)] px-3 py-1.5"
+          >
+            <Avatar name={ownerName} src={ownerAvatar} size={22} />
+            <span className="text-[13px]">
+              Foto&apos;s van <span className="font-medium">{ownerName}</span>
+            </span>
+          </button>
         </div>
 
         <div className="phone-scroll min-h-0 flex-1 overflow-y-auto px-3 pb-36">

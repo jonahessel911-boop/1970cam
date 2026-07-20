@@ -1,10 +1,20 @@
 import { useState } from 'react'
 import { AnimatePresence, motion } from 'framer-motion'
-import { profile } from '../data'
+import type { UserProfile } from '../data'
+
+type SettingsProps = {
+  profile: UserProfile
+  onOpenProfile: () => void
+  onOpenCameraNetworks: () => void
+}
 
 type SettingsDetail = 'camera' | 'account' | 'help' | null
 
-export function Settings() {
+export function Settings({
+  profile,
+  onOpenProfile,
+  onOpenCameraNetworks,
+}: SettingsProps) {
   const [notifs, setNotifs] = useState(true)
   const [detail, setDetail] = useState<SettingsDetail>(null)
 
@@ -15,21 +25,34 @@ export function Settings() {
           <h1 className="text-[17px] font-medium">Instellingen</h1>
         </header>
 
-        {/* Profile */}
         <button
           type="button"
-          onClick={() => setDetail('account')}
+          onClick={onOpenProfile}
           className="mx-4 mb-5 flex w-[calc(100%-2rem)] items-center gap-4 rounded-[16px] bg-[var(--color-surface)] px-4 py-4 text-left"
         >
-          <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-ink)]">
-            <span className="font-script text-[22px] text-[var(--color-bg)]">
-              {profile.name[0]}
-            </span>
+          <div className="relative">
+            {profile.avatarUrl ? (
+              <img
+                src={profile.avatarUrl}
+                alt={profile.name}
+                className="h-14 w-14 rounded-full object-cover"
+                style={{ filter: 'sepia(0.2) saturate(0.9)' }}
+              />
+            ) : (
+              <div className="flex h-14 w-14 items-center justify-center rounded-full bg-[var(--color-ink)]">
+                <span className="font-script text-[22px] text-[var(--color-bg)]">
+                  {profile.name[0]}
+                </span>
+              </div>
+            )}
           </div>
           <div className="flex-1">
             <p className="text-[16px] font-medium">{profile.name}</p>
             <p className="mt-0.5 text-[13px] text-[var(--color-muted)]">
-              {profile.camera}
+              {profile.cameraLabel}
+            </p>
+            <p className="mt-1 text-[12px] text-[var(--color-accent)]">
+              Bekijk profiel
             </p>
           </div>
           <CameraIcon />
@@ -38,7 +61,7 @@ export function Settings() {
         <div className="mx-4 overflow-hidden rounded-[16px] bg-[var(--color-surface)]">
           <Row
             label="Mijn camera"
-            value={`${profile.battery}% · verbonden`}
+            value={`${profile.battery}% · ${profile.currentNetwork}`}
             onClick={() => setDetail('camera')}
           />
           <Divider />
@@ -67,7 +90,19 @@ export function Settings() {
 
       <AnimatePresence>
         {detail && (
-          <SettingsPanel detail={detail} onBack={() => setDetail(null)} />
+          <SettingsPanel
+            detail={detail}
+            profile={profile}
+            onBack={() => setDetail(null)}
+            onAddNetwork={() => {
+              setDetail(null)
+              onOpenCameraNetworks()
+            }}
+            onOpenProfile={() => {
+              setDetail(null)
+              onOpenProfile()
+            }}
+          />
         )}
       </AnimatePresence>
     </div>
@@ -78,7 +113,6 @@ function Row({
   label,
   value,
   onClick,
-  last,
 }: {
   label: string
   value?: string
@@ -89,12 +123,14 @@ function Row({
     <button
       type="button"
       onClick={onClick}
-      className={`flex w-full items-center justify-between px-4 py-3.5 text-left ${last ? '' : ''}`}
+      className="flex w-full items-center justify-between px-4 py-3.5 text-left"
     >
       <span className="text-[15px]">{label}</span>
-      <div className="flex items-center gap-2">
+      <div className="flex max-w-[55%] items-center gap-2">
         {value && (
-          <span className="text-[13px] text-[var(--color-muted)]">{value}</span>
+          <span className="truncate text-[13px] text-[var(--color-muted)]">
+            {value}
+          </span>
         )}
         <Chevron />
       </div>
@@ -145,10 +181,16 @@ function CameraIcon() {
 
 function SettingsPanel({
   detail,
+  profile,
   onBack,
+  onAddNetwork,
+  onOpenProfile,
 }: {
   detail: NonNullable<SettingsDetail>
+  profile: UserProfile
   onBack: () => void
+  onAddNetwork: () => void
+  onOpenProfile: () => void
 }) {
   const titles = {
     camera: 'Mijn camera',
@@ -172,14 +214,19 @@ function SettingsPanel({
         >
           Terug
         </button>
-        <h2 className="flex-1 text-center text-[16px] font-medium pr-12">
+        <h2 className="flex-1 pr-12 text-center text-[16px] font-medium">
           {titles[detail]}
         </h2>
       </div>
 
-      <div className="px-5 pt-6">
+      <div className="phone-scroll h-[calc(100%-80px)] overflow-y-auto px-5 pt-6 pb-10">
         {detail === 'camera' && (
           <div className="space-y-4">
+            <DetailCard
+              label="Nummer"
+              value={profile.cameraLabel}
+              hint={`Geactiveerd sinds ${profile.activatedLabel}`}
+            />
             <DetailCard
               label="Batterij"
               value={`${profile.battery}%`}
@@ -191,35 +238,46 @@ function SettingsPanel({
               hint="Foto's wachten op sync"
             />
             <DetailCard
-              label="Verbinding"
-              value="Thuis-wifi"
+              label="Huidig wifi"
+              value={profile.currentNetwork}
               hint={
                 profile.wifiConnected
-                  ? 'Verbonden via thuis-wifi ✓'
+                  ? 'Verbonden · upload actief ✓'
                   : 'Niet verbonden'
               }
             />
-            <p className="pt-2 text-[13px] text-[var(--color-muted)]">
-              {profile.camera}
-            </p>
+            <button
+              type="button"
+              onClick={onAddNetwork}
+              className="w-full rounded-full bg-[var(--color-ink)] py-3.5 text-[14px] font-medium text-[var(--color-bg)]"
+            >
+              Voeg netwerk toe
+            </button>
           </div>
         )}
         {detail === 'account' && (
           <div className="space-y-4">
             <DetailCard label="Naam" value={profile.name} />
-            <DetailCard label="E-mail" value="fay@example.com" />
-            <DetailCard label="Camera" value={profile.camera} />
+            <DetailCard label="E-mail" value={profile.email} />
+            <DetailCard label="Camera" value={profile.cameraLabel} />
+            <button
+              type="button"
+              onClick={onOpenProfile}
+              className="w-full rounded-full border border-[var(--color-muted)]/30 py-3.5 text-[14px] font-medium"
+            >
+              Open social profiel
+            </button>
           </div>
         )}
         {detail === 'help' && (
           <div className="space-y-3 text-[14px] leading-relaxed text-[var(--color-muted)]">
             <p>
               Je 1970cam maakt filmische foto&apos;s die syncen wanneer je
-              camera thuis is.
+              camera op een gekoppeld wifi-netwerk zit.
             </p>
             <p>
-              Een rol opent automatisch in de app zodra hij klaar is — net als
-              vroeger, maar dan digitaal.
+              Koppel netwerken via je profiel of Mijn camera. Vul de code op je
+              camera in om te bevestigen.
             </p>
             <p className="pt-4 text-[var(--color-ink)]">
               Vragen? Mail ons op hallo@1970cam.app

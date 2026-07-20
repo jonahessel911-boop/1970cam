@@ -1,21 +1,24 @@
 import { motion, type PanInfo } from 'framer-motion'
 import { allPhotos, type Collection } from '../data'
 import { FilmPhoto } from './FilmPhoto'
+import { Avatar } from './Avatar'
 
 type CollectionDetailProps = {
   collection: Collection
   onBack: () => void
   onShare: () => void
+  onOpenOwner: () => void
 }
 
 export function CollectionDetail({
   collection,
   onBack,
   onShare,
+  onOpenOwner,
 }: CollectionDetailProps) {
   return (
     <motion.div
-      className="absolute inset-0 z-40 flex flex-col bg-[var(--color-bg)]"
+      className="absolute inset-0 z-[55] flex flex-col bg-[var(--color-bg)]"
       initial={{ x: '100%' }}
       animate={{ x: 0 }}
       exit={{ x: '100%' }}
@@ -40,6 +43,22 @@ export function CollectionDetail({
         <p className="mt-1 text-[13px] text-[var(--color-muted)]">
           {collection.dateLabel} · {collection.photoCount} foto&apos;s
         </p>
+
+        <button
+          type="button"
+          onClick={onOpenOwner}
+          className="mt-3 flex items-center gap-2.5"
+        >
+          <Avatar
+            name={collection.ownerName}
+            src={collection.ownerAvatar}
+            size={32}
+          />
+          <div className="text-left">
+            <p className="text-[12px] text-[var(--color-muted)]">Van</p>
+            <p className="text-[14px] font-medium">{collection.ownerName}</p>
+          </div>
+        </button>
 
         <div className="mt-5 grid grid-cols-3 gap-1.5">
           {collection.photoIds.slice(0, 18).map((id) => {
