@@ -1,0 +1,115 @@
+@import "tailwindcss";
+
+@theme {
+  --color-bg: #faf7f2;
+  --color-surface: #f2ede3;
+  --color-ink: #1c1a17;
+  --color-muted: #8a7b62;
+  --color-accent: #e8862a;
+  --font-sans: "Inter", ui-sans-serif, system-ui, sans-serif;
+  --font-script: "Nothing You Could Do", cursive;
+}
+
+* {
+  -webkit-tap-highlight-color: transparent;
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  font-weight: 400;
+  background: #1a1917;
+  color: var(--color-ink);
+  -webkit-font-smoothing: antialiased;
+}
+
+.font-script {
+  font-family: var(--font-script);
+}
+
+/* Retro film photo treatment */
+.film-photo {
+  position: relative;
+  overflow: hidden;
+  background: #c4b5a0;
+}
+
+.film-photo img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: sepia(0.35) saturate(0.85) contrast(0.88) brightness(1.05);
+  display: block;
+}
+
+.film-photo::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 200 200' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)' opacity='0.45'/%3E%3C/svg%3E");
+  opacity: 0.18;
+  mix-blend-mode: overlay;
+}
+
+.film-date {
+  position: absolute;
+  bottom: 8px;
+  right: 8px;
+  font-family: ui-monospace, "SF Mono", Menlo, monospace;
+  font-size: 9px;
+  letter-spacing: 0.08em;
+  color: #e8862a;
+  text-shadow:
+    0 0 1px rgba(232, 134, 42, 0.4),
+    1px 0 0 rgba(232, 134, 42, 0.15);
+  z-index: 2;
+  pointer-events: none;
+  opacity: 0.9;
+}
+
+/* Dotted underline for collection naming */
+.dotted-underline {
+  background-image: radial-gradient(circle, #8a7b62 1px, transparent 1.5px);
+  background-size: 8px 2px;
+  background-position: bottom;
+  background-repeat: repeat-x;
+  padding-bottom: 10px;
+}
+
+.cursor-blink {
+  animation: blink 1s step-end infinite;
+}
+
+@keyframes blink {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0;
+  }
+}
+
+/* Hide scrollbars inside phone */
+.phone-scroll {
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.phone-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* Safe area for phone content below Dynamic Island */
+.phone-safe-top {
+  padding-top: 54px;
+}
